@@ -37,7 +37,7 @@ on:
           - false
 
 env:
-  SSC_URL: ${{ secrets.SSC_URL }}
+  SSC_URL: ${{ secrets.FORTIFY_SSC_URL }}
 
   SSC_APPVERSION: "WebGoat.NET:${{ inputs.scan_type || 'sc-sast' }}"
 
@@ -73,17 +73,23 @@ jobs:
         if: (inputs.scan_type || 'sc-sast') == 'sc-sast'
         uses: fortify/github-action@v3
         env:
-          SSC_TOKEN: ${{ secrets.SSC_TOKEN }}
-          SC_SAST_TOKEN: ${{ secrets.SC_SAST_TOKEN }}
+          SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
+          SC_SAST_TOKEN: ${{ secrets.FORTIFY_SC_SAST_TOKEN }}
           DO_AVIATOR_AUDIT: ${{ inputs.audit || 'false' }}
+          AVIATOR_URL: ${{ inputs.audit == 'true' && vars.FORTIFY_AVIATOR_URL || '' }}
+          AVIATOR_TOKEN: ${{ inputs.audit == 'true' && secrets.FORTIFY_AVIATOR_TOKEN || '' }}
           AVIATOR_AUDIT_EXTRA_OPTS: '"--folder=Critical,High"'
 
           DO_CHECK_POLICY: false
 
           SC_CLIENT_VERSION: ${{ steps.versions.outputs.sc_client }}
 
-          # Overrides ScanCentral SAST Controller URL configured in SSC
-          SSC_LOGIN_EXTRA_OPTS: '"--sc-sast-url=${{ secrets.SC_SAST_URL }}"'
+          # fcli sends session headers to all enabled controllers, so exclude DAST.
+          SSC_LOGIN_EXTRA_OPTS: &ssc_login_opts >-
+            "--sc-sast-url=${{ secrets.FORTIFY_SC_SAST_URL }}" --disable=sc-dast
+            ${{ secrets.CF_ACCESS_CLIENT_ID && secrets.CF_ACCESS_CLIENT_SECRET &&
+                format('"--header=CF-Access-Client-Id: {0}" "--header=CF-Access-Client-Secret: {1}"',
+                       secrets.CF_ACCESS_CLIENT_ID, secrets.CF_ACCESS_CLIENT_SECRET) || '' }}
 
           # Bootstrap new Application Version with required settings. eg: `--issue-template`
           SETUP_EXTRA_OPTS: '"--issue-template=Prioritized High Risk Issue Template"'
@@ -100,14 +106,14 @@ jobs:
         env:
           SAST_VERSION: ${{ steps.versions.outputs.sast }}
           # Nexus base URL only; the repository name is selected separately.
-          NEXUS_REPOSITORY_URL: ${{ secrets.NEXUS_REPOSITORY_URL }}
-          NEXUS_INSTALLER_REPOSITORY: ${{ vars.NEXUS_INSTALLER_REPOSITORY || 'software-installers' }}
-          NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
-          NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
+          NEXUS_REPOSITORY_URL: ${{ secrets.NEXUS_REPO_URL }}
+          NEXUS_INSTALLER_REPOSITORY: ${{ vars.NEXUS_SOFTWARE_INSTALLERS_REPOSITORY || 'software-installers' }}
+          NEXUS_USERNAME: ${{ secrets.NEXUS_REPO_USERNAME }}
+          NEXUS_PASSWORD: ${{ secrets.NEXUS_REPO_PASSWORD }}
           SAST_INSTALLER_SHA256: ${{ steps.versions.outputs.sast_sha256 }}
-          FORTIFY_LICENSE: ${{ secrets.FORTIFY_LICENSE }}
-          # Optional: JSON object containing download request headers.
-          S3_HTTP_HEADERS: ${{ secrets.S3_HTTP_HEADERS }}
+          FORTIFY_LICENSE: ${{ secrets.FORTIFY_LICENSE_CONTENT }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         shell: pwsh
         run: ./scripts/install-fortify-sast.ps1
 
@@ -149,9 +155,11 @@ jobs:
         if: inputs.scan_type == 'sc-sast-local-translate'
         uses: fortify/github-action@v3
         env:
-          SSC_TOKEN: ${{ secrets.SSC_TOKEN }}
-          SC_SAST_TOKEN: ${{ secrets.SC_SAST_TOKEN }}
+          SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
+          SC_SAST_TOKEN: ${{ secrets.FORTIFY_SC_SAST_TOKEN }}
           DO_AVIATOR_AUDIT: ${{ inputs.audit || 'false' }}
+          AVIATOR_URL: ${{ inputs.audit == 'true' && vars.FORTIFY_AVIATOR_URL || '' }}
+          AVIATOR_TOKEN: ${{ inputs.audit == 'true' && secrets.FORTIFY_AVIATOR_TOKEN || '' }}
           AVIATOR_AUDIT_EXTRA_OPTS: '"--folder=Critical,High"'
 
           DO_CHECK_POLICY: false
@@ -159,8 +167,7 @@ jobs:
           # The MBS is already translated; skip ScanCentral source packaging.
           USE_PACKAGE: ${{ steps.export_mbs.outputs.mbs }}
 
-          # Overrides ScanCentral SAST Controller URL configured in SSC
-          SSC_LOGIN_EXTRA_OPTS: '"--sc-sast-url=${{ secrets.SC_SAST_URL }}"'
+          SSC_LOGIN_EXTRA_OPTS: *ssc_login_opts
 
           # Bootstrap new Application Version with required settings. eg: `--issue-template`
           SETUP_EXTRA_OPTS: '"--issue-template=Prioritized High Risk Issue Template"'
@@ -191,14 +198,23 @@ jobs:
       - name: Upload local FPR to SSC
         if: inputs.scan_type == 'local'
         env:
-          SSC_TOKEN: ${{ secrets.SSC_TOKEN }}
+          SSC_TOKEN: ${{ secrets.FORTIFY_SSC_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           FPR_FILE: ${{ steps.local_scan.outputs.fpr }}
           DO_WAIT: ${{ inputs.wait || 'true' }}
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
 
-          fcli ssc session login --url $env:SSC_URL --token $env:SSC_TOKEN --disable 'sc-sast,sc-dast'
+          $headers = @()
+          if ($env:CF_ACCESS_CLIENT_ID -and $env:CF_ACCESS_CLIENT_SECRET) {
+            $headers = @(
+              "--header=CF-Access-Client-Id: $env:CF_ACCESS_CLIENT_ID"
+              "--header=CF-Access-Client-Secret: $env:CF_ACCESS_CLIENT_SECRET"
+            )
+          }
+          fcli ssc session login --url $env:SSC_URL --token $env:SSC_TOKEN --disable 'sc-sast,sc-dast' @headers
           try {
             fcli ssc action run setup-appversion --appversion $env:SSC_APPVERSION `
               --issue-template 'Prioritized High Risk Issue Template'

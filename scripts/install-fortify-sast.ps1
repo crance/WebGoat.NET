@@ -21,13 +21,9 @@ $installerName = "OpenText_SAST_Fortify_windows-x64_$installerVersion.exe"
 $installerUrl = "$($env:NEXUS_REPOSITORY_URL.TrimEnd('/'))/repository/$env:NEXUS_INSTALLER_REPOSITORY/fortify/$env:SAST_VERSION/$installerName"
 
 $headers = @{}
-if (-not [string]::IsNullOrWhiteSpace($env:S3_HTTP_HEADERS)) {
-    try {
-        $headers = ConvertFrom-Json -InputObject $env:S3_HTTP_HEADERS -AsHashtable
-        if ($headers -isnot [System.Collections.IDictionary]) { throw 'Expected a JSON object.' }
-    } catch {
-        throw 'S3_HTTP_HEADERS must contain a JSON object of HTTP headers.'
-    }
+if ($env:CF_ACCESS_CLIENT_ID -and $env:CF_ACCESS_CLIENT_SECRET) {
+    $headers['CF-Access-Client-Id'] = $env:CF_ACCESS_CLIENT_ID
+    $headers['CF-Access-Client-Secret'] = $env:CF_ACCESS_CLIENT_SECRET
 }
 
 function ConvertTo-CurlConfigValue([string]$Value) {
