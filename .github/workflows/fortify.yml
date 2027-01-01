@@ -68,6 +68,17 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
 
+      - name: Report credential presence
+        shell: pwsh
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          # Report lengths only, so an unpopulated secret is distinguishable
+          # from Cloudflare rejecting a token. Nothing sensitive is printed.
+          Write-Host "CF_ACCESS_CLIENT_ID length:    $($env:CF_ACCESS_CLIENT_ID.Length)"
+          Write-Host "CF_ACCESS_CLIENT_SECRET length: $($env:CF_ACCESS_CLIENT_SECRET.Length)"
+
       # TODO: Change ScanCentral Controller's setting to expose public SSC URL
       - name: Fortify SC-SAST Assessment
         if: (inputs.scan_type || 'sc-sast') == 'sc-sast'
