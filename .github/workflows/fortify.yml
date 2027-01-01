@@ -68,17 +68,6 @@ jobs:
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
 
-      - name: Report credential presence
-        shell: pwsh
-        env:
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          # Report lengths only, so an unpopulated secret is distinguishable
-          # from Cloudflare rejecting a token. Nothing sensitive is printed.
-          Write-Host "CF_ACCESS_CLIENT_ID length:    $($env:CF_ACCESS_CLIENT_ID.Length)"
-          Write-Host "CF_ACCESS_CLIENT_SECRET length: $($env:CF_ACCESS_CLIENT_SECRET.Length)"
-
       # TODO: Change ScanCentral Controller's setting to expose public SSC URL
       - name: Fortify SC-SAST Assessment
         if: (inputs.scan_type || 'sc-sast') == 'sc-sast'
@@ -95,11 +84,11 @@ jobs:
 
           SC_CLIENT_VERSION: ${{ steps.versions.outputs.sc_client }}
 
-          # fcli sends session headers to all enabled controllers, so exclude DAST.
           SSC_LOGIN_EXTRA_OPTS: &ssc_login_opts >-
-            "--sc-sast-url=${{ secrets.FORTIFY_SC_SAST_URL }}" --disable=sc-dast
-            "--header=CF-Access-Client-Id: ${{ secrets.CF_ACCESS_CLIENT_ID }}"
-            "--header=CF-Access-Client-Secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}"
+            "--sc-sast-url=${{ secrets.FORTIFY_SC_SAST_URL }}"
+            ${{ secrets.CF_ACCESS_CLIENT_ID && secrets.CF_ACCESS_CLIENT_SECRET &&
+                format('"--header=CF-Access-Client-Id: {0}" "--header=CF-Access-Client-Secret: {1}"',
+                       secrets.CF_ACCESS_CLIENT_ID, secrets.CF_ACCESS_CLIENT_SECRET) || '' }}
 
           # Bootstrap new Application Version with required settings. eg: `--issue-template`
           SETUP_EXTRA_OPTS: '"--issue-template=Prioritized High Risk Issue Template"'
